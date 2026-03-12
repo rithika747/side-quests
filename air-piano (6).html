@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Air Piano</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap');
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    background:#020408;
+    color:#e0f0ff;
+    font-family:'Share Tech Mono',monospace;
+    overflow:hidden;
+    height:100vh;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+  }
+
+  #header {
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    padding:8px 0 4px;
+    flex-shrink:0;
+  }
+
+  #title {
+    font-family:'Orbitron',sans-serif;
+    font-size:1rem;
+    font-weight:900;
+    letter-spacing:0.4em;
+    color:#00d4ff;
+    text-shadow:0 0 20px #00d4ff88,0 0 40px #00d4ff44;
+    text-transform:uppercase;
+  }
+
+  #subtitle {
+    font-size:0.58rem;
+    color:#3a6680;
+    letter-spacing:0.18em;
+    margin-top:2px;
+  }
+
+  /* ── Camera area fills remaining space ── */
+  #stage {
+    position:relative;
+    width:100vw;
+    flex:1;
+    overflow:hidden;
+  }
+
+  #webcam {
+    position:absolute;
+    inset:0;
+    width:100%;
+    height:100%;
+    object-fit:cover;
+    transform:scaleX(-1);
+    opacity:0.4;
+  }
+
+  /* Canvas NOT mirrored — we flip x in JS */
+  #overlay {
+    position:absolute;
+    inset:0;
+    width:100%;
+    height:100%;
+    z-index:20;
+    pointer-events:none;
+  }
+
+  /* ── Piano wrapper sits in the vertical centre ── */
+  #piano-wrap {
+    position:absolute;
+    left:0; right:0;
+    top:50%;
+    transform:translateY(-50%);
+    display:flex;
+    justify-content:center;
+    align-items:flex-start;
+    z-index:10;
+    pointer-events:none;
+    /* height set by JS after keys are built */
+  }
+
+  /* white key */
+  .wk {
+    position:relative;
+    flex-shrink:0;
+    border-radius:0 0 10px 10px;
+    border:1.5px solid #00d4ff55;
+    border-top:3px solid #00d4ffaa;
+    background:linear-gradient(180deg,#162030 0%,#0c1a28 45%,#9ecce8 100%);
+    box-shadow:0 0 10px #00d4ff18,inset 0 -6px 14px rgba(0,180,255,0.08);
+    transition:background .05s,box-shadow .05s,transform .05s;
+    cursor:pointer;
+  }
+  .wk.hover {
+    background:linear-gradient(180deg,#1a2e42 0%,#102030 45%,#c0e4ff 100%);
+    border-color:#00aadd99;
+    box-shadow:0 0 18px #00aadd55;
+  }
+  .wk.active {
+    background:linear-gradient(180deg,#00d4ff55 0%,#007bbf 45%,#00ffff 100%);
+    box-shadow:0 0 35px #00d4ffdd,0 0 70px #00d4ff55,inset 0 -6px 20px rgba(0,255,255,0.4);
+    border-color:#00ffff;
+    transform:scaleY(0.96) translateY(4px);
+  }
+
+  /* black key */
+  .bk {
+    position:absolute;
+    border-radius:0 0 6px 6px;
+    border:1.5px solid #00336688;
+    border-top:2px solid #0055aa;
+    background:linear-gradient(180deg,#000814 0%,#001020 65%,#001e3a 100%);
+    box-shadow:0 5px 15px rgba(0,0,0,.85),0 0 8px #00224433;
+    z-index:2;
+    transition:background .05s,box-shadow .05s,transform .05s;
+  }
+  .bk.hover {
+    background:linear-gradient(180deg,#001020 0%,#002040 65%,#003060 100%);
+    border-color:#005588aa;
+    box-shadow:0 5px 15px rgba(0,0,0,.85),0 0 14px #004466;
+  }
+  .bk.active {
+    background:linear-gradient(180deg,#002a55 0%,#0055aa 65%,#0099ee 100%);
+    box-shadow:0 0 25px #0077ffcc,0 0 50px #0055ff55,inset 0 -3px 14px rgba(0,160,255,0.5);
+    border-color:#0099ff;
+    transform:scaleY(0.97) translateY(3px);
+  }
+
+  .key-lbl {
+    position:absolute;
+    bottom:10px;
+    left:50%;
+    transform:translateX(-50%);
+    font-size:0.52rem;
+    color:#2a5570;
+    letter-spacing:0.04em;
+    pointer-events:none;
+    white-space:nowrap;
+  }
+  .wk.active .key-lbl { color:#00ffff; }
+
+  /* ── HUD elements ── */
+  #status-bar {
+    position:absolute;
+    top:10px;
+    left:50%;
+    transform:translateX(-50%);
+    display:flex;
+    align-items:center;
+    gap:14px;
+    background:rgba(0,8,18,.78);
+    border:1px solid #00d4ff2a;
+    border-radius:20px;
+    padding:5px 16px;
+    z-index:30;
+    backdrop-filter:blur(8px);
+    white-space:nowrap;
+  }
+  .sdot {
+    width:8px; height:8px; border-radius:50%;
+    background:#ff4040; box-shadow:0 0 8px #ff4040;
+    animation:blink 1s infinite; flex-shrink:0;
+  }
+  .sdot.on { background:#00ff88; box-shadow:0 0 8px #00ff88; animation:none; }
+  @keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+  #stxt { font-size:.6rem; color:#78aabb; letter-spacing:.09em; }
+
+  #note-flash {
+    position:absolute;
+    top:55px;
+    left:50%;
+    transform:translateX(-50%);
+    font-family:'Orbitron',sans-serif;
+    font-size:3rem;
+    font-weight:900;
+    color:#00ffff;
+    text-shadow:0 0 30px #00ffff,0 0 60px #00d4ff88;
+    opacity:0;
+    transition:opacity .07s;
+    z-index:30;
+    pointer-events:none;
+    letter-spacing:.08em;
+  }
+
+  #hint {
+    position:absolute;
+    top:calc(50% - 145px);
+    left:50%;
+    transform:translateX(-50%);
+    font-size:.58rem;
+    color:#2a5060;
+    letter-spacing:.14em;
+    z-index:15;
+    white-space:nowrap;
+  }
+
+  /* velocity debug bar */
+  #debug {
+    position:absolute;
+    bottom:10px;
+    left:50%;
+    transform:translateX(-50%);
+    font-size:.6rem;
+    color:#00ff8866;
+    letter-spacing:.1em;
+    z-index:30;
+    pointer-events:none;
+    font-family:'Share Tech Mono',monospace;
+    background:rgba(0,0,0,0.4);
+    padding:3px 12px;
+    border-radius:10px;
+  }
+
+  .ripple {
+    position:absolute;
+    border-radius:50%;
+    border:2px solid #00d4ff;
+    pointer-events:none;
+    z-index:40;
+    animation:ripOut .55s ease-out forwards;
+  }
+  @keyframes ripOut {
+    0%   {width:8px;height:8px;opacity:1;transform:translate(-50%,-50%) scale(.4)}
+    100% {width:80px;height:80px;opacity:0;transform:translate(-50%,-50%) scale(1)}
+  }
+</style>
+</head>
+<body>
+<div id="header">
+  <div id="title">✦ AIR PIANO ✦</div>
+  <div id="subtitle">hover over a key · strike down to play</div>
+</div>
+
+<div id="stage">
+  <video id="webcam" autoplay playsinline muted></video>
+  <canvas id="overlay"></canvas>
+
+  <div id="status-bar">
+    <div class="sdot" id="sdot"></div>
+    <span id="stxt">INITIALIZING…</span>
+  </div>
+
+  <div id="note-flash"></div>
+  <div id="hint">POINT INDEX FINGER · HOVER OVER KEY · STRIKE DOWN TO PLAY</div>
+  <div id="piano-wrap"></div>
+  <div id="debug"></div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+//  NOTES
+// ═══════════════════════════════════════════════════════
+const NOTES = [
+  {n:'C4', f:261.63,t:'w'},{n:'C#4',f:277.18,t:'b'},
+  {n:'D4', f:293.66,t:'w'},{n:'D#4',f:311.13,t:'b'},
+  {n:'E4', f:329.63,t:'w'},
+  {n:'F4', f:349.23,t:'w'},{n:'F#4',f:369.99,t:'b'},
+  {n:'G4', f:392.00,t:'w'},{n:'G#4',f:415.30,t:'b'},
+  {n:'A4', f:440.00,t:'w'},{n:'A#4',f:466.16,t:'b'},
+  {n:'B4', f:493.88,t:'w'},
+  {n:'C5', f:523.25,t:'w'},{n:'C#5',f:554.37,t:'b'},
+  {n:'D5', f:587.33,t:'w'},{n:'D#5',f:622.25,t:'b'},
+  {n:'E5', f:659.25,t:'w'},
+  {n:'F5', f:698.46,t:'w'},{n:'F#5',f:739.99,t:'b'},
+  {n:'G5', f:783.99,t:'w'},{n:'G#5',f:830.61,t:'b'},
+  {n:'A5', f:880.00,t:'w'},{n:'A#5',f:932.33,t:'b'},
+  {n:'B5', f:987.77,t:'w'},
+];
+
+// ═══════════════════════════════════════════════════════
+//  AUDIO  — context created on first user gesture
+// ═══════════════════════════════════════════════════════
+let AC = null;
+function ensureAudio(){
+  if(!AC) AC = new (window.AudioContext||window.webkitAudioContext)();
+  if(AC.state==='suspended') AC.resume();
+}
+// Resume on any interaction so browsers don't block it
+document.addEventListener('click',    ensureAudio, {once:false});
+document.addEventListener('touchstart',ensureAudio, {once:false});
+document.addEventListener('keydown',  ensureAudio, {once:false});
+
+const playing={};
+function playNote(freq,name){
+  ensureAudio();
+  const t = AC.currentTime;
+
+  // Fundamental
+  const o1=AC.createOscillator(), g1=AC.createGain();
+  o1.type='triangle'; o1.frequency.value=freq;
+  g1.gain.setValueAtTime(0,t);
+  g1.gain.linearRampToValueAtTime(0.5, t+0.008);
+  g1.gain.exponentialRampToValueAtTime(0.001, t+2.0);
+  o1.connect(g1); g1.connect(AC.destination);
+  o1.start(t); o1.stop(t+2.0);
+
+  // Octave harmonic (quieter, shorter)
+  const o2=AC.createOscillator(), g2=AC.createGain();
+  o2.type='sine'; o2.frequency.value=freq*2;
+  g2.gain.setValueAtTime(0,t);
+  g2.gain.linearRampToValueAtTime(0.15, t+0.008);
+  g2.gain.exponentialRampToValueAtTime(0.001, t+0.8);
+  o2.connect(g2); g2.connect(AC.destination);
+  o2.start(t); o2.stop(t+0.8);
+}
+
+// ═══════════════════════════════════════════════════════
+//  BUILD PIANO  –  keys scale to fill viewport width
+// ═══════════════════════════════════════════════════════
+const whites = NOTES.filter(n=>n.t==='w');
+const NUM_W  = whites.length;              // 14
+
+// Compute white-key width so all whites fill 96vw
+const STAGE_W = ()=> document.getElementById('stage').offsetWidth;
+
+let WW, WH, BW, BH; // key dimensions, computed after DOM is ready
+
+function computeKeyDims(){
+  WW = Math.floor(STAGE_W() * 0.96 / NUM_W);
+  WH = Math.round(WW * 3.6);   // nice tall proportion
+  BW = Math.round(WW * 0.60);
+  BH = Math.round(WH * 0.60);
+}
+
+const wrap   = document.getElementById('piano-wrap');
+const keyEls = {};   // note name → DOM element
+
+function buildPiano(){
+  computeKeyDims();
+  wrap.innerHTML='';
+  wrap.style.height = (WH+8)+'px';
+
+  const container = document.createElement('div');
+  container.style.cssText='position:relative;display:flex;align-items:flex-start;';
+
+  // White keys
+  whites.forEach((note,i)=>{
+    const k=document.createElement('div');
+    k.className='wk'; k.dataset.note=note.n;
+    k.style.cssText='width:'+WW+'px;height:'+WH+'px;margin:0 1px;';
+    const lbl=document.createElement('span');
+    lbl.className='key-lbl';
+    lbl.textContent=note.n.replace(/\d/,'');
+    k.appendChild(lbl);
+    container.appendChild(k);
+    keyEls[note.n]=k;
+  });
+
+  // Black keys — hang from the top, centred over the boundary between neighbours
+  const BL_MAP={'C#':'C','D#':'D','F#':'F','G#':'G','A#':'A'};
+  NOTES.filter(n=>n.t==='b').forEach(note=>{
+    const base  = note.n.replace(/[0-9#]/g,'');
+    const oct   = note.n.match(/\d/)[0];
+    const leftN = BL_MAP[base+'#']+oct;
+    const wi    = whites.findIndex(w=>w.n===leftN);
+    if(wi<0) return;
+    const stride = WW+2;
+    const leftPx = (wi+1)*stride - BW/2;
+    const k=document.createElement('div');
+    k.className='bk'; k.dataset.note=note.n;
+    k.style.cssText='width:'+BW+'px;height:'+BH+'px;left:'+leftPx+'px;top:0;';
+    container.appendChild(k);
+    keyEls[note.n]=k;
+  });
+
+  wrap.appendChild(container);
+}
+
+buildPiano();
+window.addEventListener('resize',()=>{ buildPiano(); });
+
+// ═══════════════════════════════════════════════════════
+//  CANVAS
+// ═══════════════════════════════════════════════════════
+const canvas=document.getElementById('overlay');
+const ctx2=canvas.getContext('2d');
+function resizeCv(){
+  canvas.width=canvas.offsetWidth;
+  canvas.height=canvas.offsetHeight;
+}
+resizeCv();
+window.addEventListener('resize',resizeCv);
+
+// ═══════════════════════════════════════════════════════
+//  HIT-TEST HELPERS
+// ═══════════════════════════════════════════════════════
+function getKeyRects(){
+  const cam=document.getElementById('stage').getBoundingClientRect();
+  const out={};
+  for(const [n,el] of Object.entries(keyEls)){
+    const r=el.getBoundingClientRect();
+    out[n]={
+      l:r.left-cam.left, r:r.right-cam.left,
+      t:r.top-cam.top,   b:r.bottom-cam.top,
+      freq:NOTES.find(x=>x.n===n).f,
+      isBlack:el.classList.contains('bk'),
+    };
+  }
+  return out;
+}
+
+function hitNote(x,y,rects){
+  // black keys on top
+  for(const [n,r] of Object.entries(rects)){
+    if(r.isBlack && x>=r.l&&x<=r.r&&y>=r.t&&y<=r.b) return n;
+  }
+  for(const [n,r] of Object.entries(rects)){
+    if(!r.isBlack && x>=r.l&&x<=r.r&&y>=r.t&&y<=r.b) return n;
+  }
+  return null;
+}
+
+// ═══════════════════════════════════════════════════════
+//  KEY VISUAL STATE
+// ═══════════════════════════════════════════════════════
+function setActive(n,on){
+  const el=keyEls[n]; if(!el)return;
+  if(on){el.classList.add('active');el.classList.remove('hover');}
+  else  {el.classList.remove('active');}
+}
+function setHover(n,on){
+  const el=keyEls[n]; if(!el)return;
+  if(on&&!el.classList.contains('active')) el.classList.add('hover');
+  else if(!on) el.classList.remove('hover');
+}
+
+// ═══════════════════════════════════════════════════════
+//  Y-VELOCITY STRIKE DETECTION
+// ═══════════════════════════════════════════════════════
+//
+//  velocity = smoothed (tipY_now - tipY_prev) / handSize
+//
+//  STRIKE: velocity > VEL_FIRE  AND  fingertip over a key
+//  RE-ARM: velocity drops back below VEL_REARM (hand slows/lifts)
+//          — happens very quickly so rapid restrike works naturally
+//
+const VEL_FIRE  = 0.010;   // lower = more sensitive (was 0.018)
+const VEL_REARM = 0.003;   // must slow down to this before re-arming
+const SMOOTH    = 0.45;    // EMA smoothing factor (0=no smooth, 1=freeze)
+
+const handState = {};
+function getHS(id){
+  if(!handState[id]) handState[id]={ prevY:null, vel:0, armed:true };
+  return handState[id];
+}
+
+function handSize(lm){
+  return Math.hypot(lm[0].x-lm[9].x, lm[0].y-lm[9].y) || 0.001;
+}
+
+// ─── Expand hit-zone: test a small radius around the tip ──────────────────
+function hitNoteExpanded(tipX, tipY, rects, expandPx){
+  // Black keys first
+  for(const [n,r] of Object.entries(rects)){
+    if(r.isBlack &&
+       tipX >= r.l-expandPx && tipX <= r.r+expandPx &&
+       tipY >= r.t-expandPx && tipY <= r.b+expandPx) return n;
+  }
+  for(const [n,r] of Object.entries(rects)){
+    if(!r.isBlack &&
+       tipX >= r.l-expandPx && tipX <= r.r+expandPx &&
+       tipY >= r.t-expandPx && tipY <= r.b+expandPx) return n;
+  }
+  return null;
+}
+
+// ═══════════════════════════════════════════════════════
+//  onResults
+// ═══════════════════════════════════════════════════════
+const CONNS=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],
+             [5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],
+             [13,17],[17,18],[18,19],[19,20],[0,17]];
+
+function onResults(res){
+  document.getElementById('sdot').classList.add('on');
+  const cnt=res.multiHandLandmarks?.length||0;
+  document.getElementById('stxt').textContent=
+    'TRACKING · '+cnt+' HAND'+(cnt!==1?'S':'');
+
+  ctx2.clearRect(0,0,canvas.width,canvas.height);
+  for(const n of Object.keys(keyEls)) setHover(n,false);
+
+  if(!cnt){ document.getElementById('debug').textContent=''; return; }
+
+  const rects = getKeyRects();
+  const nf    = document.getElementById('note-flash');
+  const dbg   = [];
+
+  res.multiHandLandmarks.forEach((raw,idx)=>{
+    // Mirror x to match CSS-flipped video
+    const lm = raw.map(p=>({x:1-p.x, y:p.y, z:p.z}));
+
+    // ── Velocity calc (smoothed EMA) ───────────────────
+    const hs  = getHS(idx);
+    const sz  = handSize(lm);
+    const tipYn = lm[8].y;
+    const rawVel = hs.prevY !== null ? (tipYn - hs.prevY) / sz : 0;
+    hs.vel   = hs.prevY === null ? 0 : SMOOTH * hs.vel + (1-SMOOTH) * rawVel;
+    hs.prevY = tipYn;
+
+    const tipX = lm[8].x * canvas.width;
+    const tipY = lm[8].y * canvas.height;
+
+    // Hit-test with expanded zone (20px padding)
+    const hoverNote = hitNoteExpanded(tipX, tipY, rects, 20);
+    // Strict zone for display hover (no padding)
+    const strictHover = hitNote(tipX, tipY, rects);
+    if(strictHover) setHover(strictHover, true);
+
+    // ── Re-arm: velocity has come back down ────────────
+    if(!hs.armed && hs.vel < VEL_REARM){
+      hs.armed = true;
+    }
+
+    // ── Strike ─────────────────────────────────────────
+    let justFired = false;
+    if(hs.armed && hs.vel > VEL_FIRE && hoverNote){
+      hs.armed   = false;
+      justFired  = true;
+
+      const r = rects[hoverNote];
+      playNote(r.freq, hoverNote);
+      setActive(hoverNote, true);
+      setTimeout(()=>setActive(hoverNote,false), 160);
+
+      nf.textContent   = hoverNote;
+      nf.style.opacity = '1';
+      clearTimeout(window._nft);
+      window._nft = setTimeout(()=>nf.style.opacity='0', 800);
+
+      const rp=document.createElement('div');
+      rp.className='ripple';
+      rp.style.left=tipX+'px'; rp.style.top=tipY+'px';
+      document.getElementById('stage').appendChild(rp);
+      setTimeout(()=>rp.remove(),560);
+    }
+
+    // ── Draw skeleton ──────────────────────────────────
+    ctx2.strokeStyle='rgba(0,170,255,0.28)';
+    ctx2.lineWidth=1.8;
+    CONNS.forEach(([a,b])=>{
+      ctx2.beginPath();
+      ctx2.moveTo(lm[a].x*canvas.width, lm[a].y*canvas.height);
+      ctx2.lineTo(lm[b].x*canvas.width, lm[b].y*canvas.height);
+      ctx2.stroke();
+    });
+
+    // ── Draw joints ────────────────────────────────────
+    lm.forEach((p,i)=>{
+      const x=p.x*canvas.width, y=p.y*canvas.height;
+      const isTip = i===8;
+      ctx2.beginPath();
+      ctx2.arc(x, y, isTip?12:4.5, 0, Math.PI*2);
+      if(isTip){
+        // Colour encodes state: cyan=armed, orange=fired, white flash on strike
+        const col = justFired ? '#ffffff'
+                  : hs.armed  ? '#00ffff'
+                              : '#ff8800';
+        ctx2.fillStyle   = col;
+        ctx2.shadowBlur  = justFired ? 40 : 22;
+        ctx2.shadowColor = col;
+      } else {
+        ctx2.fillStyle   = 'rgba(0,190,255,0.65)';
+        ctx2.shadowBlur  = 5;
+        ctx2.shadowColor = '#00d4ff';
+      }
+      ctx2.fill();
+      ctx2.shadowBlur = 0;
+    });
+
+    // ── Velocity bar next to fingertip ─────────────────
+    const barH  = Math.min(Math.abs(hs.vel) / VEL_FIRE * 40, 40);
+    const barCol= hs.vel > VEL_FIRE ? '#ff4400' : hs.armed ? '#00ff88' : '#ff8800';
+    ctx2.fillStyle = barCol;
+    ctx2.fillRect(tipX+16, tipY - barH, 6, barH);
+
+    dbg.push('H'+idx+' v='+(hs.vel>0?'+':'')+hs.vel.toFixed(4)+' '+(hs.armed?'ARMED':'wait'));
+  });
+
+  document.getElementById('debug').textContent = dbg.join('   ');
+
+  // Purge stale hand states
+  const alive = new Set(res.multiHandLandmarks.map((_,i)=>i));
+  for(const id of Object.keys(handState)){
+    if(!alive.has(+id)) delete handState[id];
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════════
+const video=document.getElementById('webcam');
+
+async function init(){
+  try{
+    video.srcObject=await navigator.mediaDevices.getUserMedia(
+      {video:{width:1280,height:720,facingMode:'user'}});
+    await new Promise(r=>video.onloadedmetadata=r);
+    document.getElementById('stxt').textContent='LOADING HAND TRACKING…';
+  }catch(e){
+    document.getElementById('stxt').textContent='CAMERA DENIED';
+    return;
+  }
+
+  const load=src=>new Promise((ok,err)=>{
+    const s=document.createElement('script');
+    s.src=src; s.onload=ok; s.onerror=err;
+    document.head.appendChild(s);
+  });
+
+  await load('https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js');
+  await load('https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js');
+
+  const hands=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});
+  hands.setOptions({maxNumHands:2,modelComplexity:1,
+    minDetectionConfidence:0.7,minTrackingConfidence:0.5});
+  hands.onResults(onResults);
+
+  new Camera(video,{
+    onFrame:async()=>hands.send({image:video}),
+    width:1280,height:720
+  }).start();
+
+  document.getElementById('stxt').textContent='STARTING CAMERA…';
+}
+
+init().catch(e=>{
+  console.error(e);
+  document.getElementById('stxt').textContent='ERROR — SEE CONSOLE';
+});
+</script>
+</body>
+</html>
